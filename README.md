@@ -3,7 +3,7 @@
 Compares three models on 50,000 IMDB reviews:
 - Naive Bayes (baseline)
 - Logistic Regression (baseline)
-- Bidirectional LSTM (deep learning)
+- LSTM (deep learning)
 
 ---
 
@@ -44,7 +44,7 @@ Download: https://www.kaggle.com/datasets/lakshmi25npathi/imdb-dataset-of-50k-mo
 # Install dependencies
 pip install -r requirements.txt
 
-# Train all models (takes 10-15 mins on CPU, 3-5 mins on GPU)
+# Train all models (takes 15-25 mins on CPU)
 python train.py
 
 # Predict on new review
@@ -73,32 +73,33 @@ Raw review
 Input (200,)
   → Embedding(10000, 128)       # word → 128-dim vector
   → SpatialDropout1D(0.2)       # regularization
-  → Bidirectional(LSTM(64))     # forward + backward pass
+  → LSTM(64, dropout=0.2)       # sequential processing with memory
   → Dropout(0.3)
   → Dense(32, relu)
   → Dropout(0.2)
   → Dense(1, sigmoid)           # 0=negative, 1=positive
 ```
 
-### Why Bidirectional LSTM?
-A regular LSTM reads text left to right. "not good" vs "good" —
-the word "not" only makes sense if the model sees what follows it.
-Bidirectional LSTM reads both forward and backward, capturing
-context from both directions.
+### Why LSTM?
+LSTM is designed for sequential data. Text has order — the meaning of a word
+depends on what came before it. Regular RNNs forget early words due to
+vanishing gradients. LSTM solves this with three gates — forget, input, output —
+that control what information to keep or discard across long sequences.
 
 ---
 
-## Results (approximate)
+## Results
 
 | Model | Accuracy | F1 Score |
 |---|---|---|
-| Naive Bayes | ~85% | ~0.85 |
-| Logistic Regression | ~89% | ~0.89 |
-| BiLSTM | ~91% | ~0.91 |
+| Naive Bayes | ~87% | ~0.87 |
+| Logistic Regression | ~90% | ~0.90 |
+| LSTM | ~88% | ~0.88 |
 
-LSTM outperforms classical ML because it captures word order and
-context. "not good" ≠ "good" for LSTM. For TF-IDF models these
-have the same bag-of-words representation.
+Logistic Regression outperformed LSTM on this dataset because IMDB reviews
+are well-structured with clear sentiment keywords — TF-IDF with bigrams
+captures enough signal. This shows deep learning does not always win over
+classical ML. The right model depends on the data.
 
 ---
 
@@ -109,10 +110,10 @@ Converts each word index to a dense vector of floats.
 Words with similar meanings end up with similar vectors.
 "good" and "great" are close in embedding space.
 
-### LSTM (Long Short-Term Memory)
-Solves the vanishing gradient problem of vanilla RNNs.
-Uses three gates — forget, input, output — to control
-what information to keep or discard over long sequences.
+### LSTM Gates
+- Forget gate — decides what old information to erase from memory
+- Input gate — decides what new information to store
+- Output gate — decides what to output from memory cell
 
 ### Padding
 Reviews have different lengths. LSTM needs fixed-length input.
@@ -124,62 +125,75 @@ Monitors validation loss. Stops training if it does not
 improve for 3 consecutive epochs. Prevents overfitting.
 Restores best weights automatically.
 
+### Why Save Tokenizer?
+The tokenizer builds vocabulary mapping words to integer indices during training.
+Loading the same tokenizer during inference guarantees identical word-to-index
+mapping. Without it, predictions would be completely wrong.
+
 ---
 
 ## Interview Q&A
 
-**Q: Why did you use BiLSTM and not a regular LSTM?**
-A: BiLSTM reads the sequence in both directions. In sentiment
-analysis context matters bidirectionally — "not good" needs the
-model to connect "not" with "good". Regular LSTM only sees past
-context. BiLSTM sees both past and future context for each word.
+**Q: Explain your project in 2 minutes.**
+A: I built a sentiment analysis system on 50,000 IMDB movie reviews comparing
+three models. Naive Bayes baseline at 87%, Logistic Regression at 90%, and LSTM
+at 88%. I implemented the full NLP pipeline — HTML cleaning, tokenization,
+padding, embedding. Interestingly Logistic Regression beat LSTM here because
+IMDB reviews have clear sentiment keywords that TF-IDF captures well. This
+showed me deep learning does not always win over classical ML.
+
+**Q: Why did you use LSTM for this task?**
+A: LSTM is designed for sequential data. Text has order — "not good" is very
+different from "good". Regular RNNs forget early words due to vanishing
+gradients. LSTM solves this with gated memory — forget gate erases irrelevant
+info, input gate stores new info, output gate controls what to emit. This
+makes it suitable for sentiment where context across the full review matters.
+
+**Q: What are the three LSTM gates?**
+A: Forget gate decides what old information is no longer relevant and erases it.
+Input gate decides what new information from the current word is worth storing.
+Output gate decides what part of the memory cell to output at this step.
+Together they solve the vanishing gradient problem of regular RNNs.
 
 **Q: Why do you pad sequences?**
-A: LSTM processes sequences in batches. All sequences in a batch
-must have the same length. I pad shorter reviews with zeros and
-truncate longer ones at 200 words — which covers 95%+ of reviews
-without excessive padding.
+A: LSTM processes sequences in batches. All sequences in a batch must have the
+same length. Reviews have different lengths — some are 50 words, some are 500.
+I set MAX_LEN to 200. Shorter reviews get zeros appended, longer ones are
+truncated. Zeros map to zero embeddings which contribute nothing to the output.
 
-**Q: Why does LSTM beat Logistic Regression here?**
-A: Logistic Regression with TF-IDF treats text as a bag of words —
-word order is lost. "not good" and "good not" are identical to it.
-LSTM is sequence-aware — it processes words in order and carries
-context through its hidden state, so word order matters.
+**Q: What is overfitting and how did you handle it?**
+A: Overfitting is when the model memorizes training data instead of learning
+general patterns — training accuracy keeps rising but validation accuracy stops
+improving. I handled it with Dropout layers that randomly disable neurons during
+training, and EarlyStopping that halts training when validation loss stops
+improving for 3 epochs and restores the best weights.
+
+**Q: Why does Logistic Regression beat LSTM here?**
+A: Logistic Regression with TF-IDF and bigrams captures sentiment keywords well
+on IMDB because reviews are long and well-written with clear positive and
+negative words. LSTM would show its advantage more on shorter or noisier text
+where word order and context matter more than keyword frequency.
 
 **Q: What is the Embedding layer doing?**
-A: It maps each word index (an integer) to a dense vector of 128
-floats. These vectors are learned during training. Words that
-appear in similar contexts end up with similar vector
-representations. It is a trainable lookup table.
+A: It is a trainable lookup table. Each word index maps to a row of 128 floats.
+During training backpropagation updates these floats so similar words end up
+with similar vectors. "good" and "great" become close in embedding space while
+"good" and "terrible" become far apart.
 
-**Q: How did you prevent overfitting?**
-A: Three ways. First, Dropout and SpatialDropout1D randomly drop
-neurons during training, forcing the model to learn redundant
-representations. Second, EarlyStopping halts training when
-validation loss stops improving. Third, the dataset is large
-enough (40,000 training samples) to reduce overfitting risk.
-
-**Q: What is the difference between precision and recall?**
-A: Precision = of all reviews predicted positive, how many were
-actually positive. Recall = of all actually positive reviews,
-how many did we correctly identify. F1 is the harmonic mean of
-both. For balanced datasets like IMDB, accuracy is sufficient,
-but reporting all three shows you understand evaluation properly.
-
-**Q: Why Bidirectional and not just stacking two LSTM layers?**
-A: Stacked LSTMs add depth — each layer learns higher-level
-features. Bidirectional adds directionality — same layer
-processes forward and backward. For sentiment analysis,
-directionality helps more than depth because the key signal
-is often the relationship between nearby words.
+**Q: Why save both model and tokenizer separately?**
+A: The tokenizer maps words to integer indices. If I retokenize during inference
+without the same vocabulary, "good" might map to index 45 during training but
+200 during inference. The model learned index 45 means positive — feeding 200
+gives wrong predictions. Saving and loading the same tokenizer guarantees
+identical mapping every time.
 
 ---
 
 ## Resume Bullet Points
 
-> Built a sentiment analysis system on 50,000 IMDB reviews comparing
-> Naive Bayes, Logistic Regression, and Bidirectional LSTM.
-> Implemented full NLP pipeline: HTML cleaning, tokenization, padding,
-> embedding. BiLSTM achieved ~91% accuracy, outperforming TF-IDF
-> baselines by 6%. Includes training curves, confusion matrix,
-> and model comparison visualizations.
+> Built a sentiment analysis system on 50,000 IMDB reviews comparing Naive Bayes,
+> Logistic Regression, and LSTM models. Implemented complete NLP pipeline: HTML
+> cleaning, tokenization, sequence padding, and word embeddings. Includes
+> training/validation curves, confusion matrix, and model comparison visualization.
+> Discovered Logistic Regression outperformed LSTM — demonstrating that model
+> complexity does not always guarantee better results.
